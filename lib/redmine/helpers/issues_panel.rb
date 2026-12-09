@@ -16,7 +16,13 @@ module Redmine
         if options.has_key?(:issues_limit)
           @issues_limit = options[:issues_limit]
         else
-          @issues_limit = Setting.gantt_items_limit.blank? ? nil : Setting.gantt_items_limit.to_i
+          plugin_settings = Setting.respond_to?(:plugin_redmine_issues_panel) ? Setting.plugin_redmine_issues_panel : nil
+          plugin_limit = plugin_settings.is_a?(Hash) ? plugin_settings['issues_limit'].to_i : 0
+          if plugin_limit > 0
+            @issues_limit = plugin_limit
+          else
+            @issues_limit = Setting.gantt_items_limit.blank? ? nil : Setting.gantt_items_limit.to_i
+          end
         end
         @truncated = false
       end

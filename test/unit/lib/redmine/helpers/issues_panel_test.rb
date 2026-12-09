@@ -25,6 +25,21 @@ class Redmine::Helpers::IssuesPanelHelperTest < Redmine::HelperTest
     end
   end
 
+  def test_initialize_with_plugin_issues_limit_setting
+    with_settings :gantt_items_limit => 1000, :plugin_redmine_issues_panel => {'issues_limit' => '300'} do
+      issues_panel = Redmine::Helpers::IssuesPanel.new
+      assert_equal 300, issues_panel.issues_limit
+      assert_equal false, issues_panel.truncated
+    end
+  end
+
+  def test_initialize_falls_back_to_gantt_items_limit_when_plugin_setting_blank
+    with_settings :gantt_items_limit => 500, :plugin_redmine_issues_panel => {'issues_limit' => ''} do
+      issues_panel = Redmine::Helpers::IssuesPanel.new
+      assert_equal 500, issues_panel.issues_limit
+    end
+  end
+
   def test_set_issue_query
     issues_panel = Redmine::Helpers::IssuesPanel.new
     issue_query = IssueQuery.new

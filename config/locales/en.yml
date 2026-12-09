@@ -6,6 +6,8 @@ en:
   notice_failed_to_move_issue: "Failed to move issue."
   label_assign_to_me: "Assign to me"
   field_issues_num_per_row: "Issues num per row"
+  setting_issues_panel_issues_limit: "Maximum number of issues displayed"
+  text_issues_panel_issues_limit_info: "Leave blank to use the Gantt chart maximum number of items setting."
 
   project_module_issues_panel: "Issues Panel"
 

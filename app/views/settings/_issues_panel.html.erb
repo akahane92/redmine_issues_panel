@@ -1,0 +1,5 @@
+<p>
+  <label for="settings_issues_limit"><%= l(:setting_issues_panel_issues_limit) %></label>
+  <%= number_field_tag 'settings[issues_limit]', settings['issues_limit'], :min => 1, :size => 6 %>
+  <em class="info"><%= l(:text_issues_panel_issues_limit_info) %></em>
+</p>

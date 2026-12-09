@@ -11,6 +11,8 @@ Redmine::Plugin.register :redmine_issues_panel do
   url 'https://github.com/redmica/redmine_issues_panel'
   author_url 'https://hosting.redmine.jp/'
 
+  settings :default => {'issues_limit' => ''}, :partial => 'settings/issues_panel'
+
   # permission setting
   project_module :issues_panel do
     permission :use_issues_panel, { :issues_panel => [:index, :move_issue_card, :new_issue_card] }, :public => true, :require => :member
