@@ -23,6 +23,9 @@ module Redmine
 
       def query=(query)
         @query = query
+        @issues = nil
+        @watched_issue_ids = nil
+        @allowed_new_statuses = nil
         query.available_columns.delete_if { |c| c.name == :tracker }
         @truncated = @query.issue_count.to_i > @issues_limit.to_i
       end
@@ -70,7 +73,30 @@ module Redmine
       end
 
       def issues
-        @query.issues(:limit => @issues_limit)
+        @issues ||= @query.issues(:limit => @issues_limit)
+      end
+
+      def watched_issue_ids
+        return @watched_issue_ids if @watched_issue_ids
+        if User.current && User.current.logged?
+          ids = self.issues.map(&:id)
+          @watched_issue_ids =
+            if ids.any?
+              Watcher.where(:watchable_type => 'Issue', :watchable_id => ids, :user_id => User.current.id).pluck(:watchable_id).to_set
+            else
+              Set.new
+            end
+        else
+          @watched_issue_ids = Set.new
+        end
+      end
+
+      def allowed_new_statuses
+        return @allowed_new_statuses if @allowed_new_statuses
+        issue = Issue.new(:project => @query.project)
+        issue.project ||= issue.allowed_target_projects.first
+        issue.tracker ||= issue.allowed_target_trackers.first
+        @allowed_new_statuses = issue ? issue.new_statuses_allowed_to(User.current) : []
       end
 
       def grouped?
@@ -149,7 +175,7 @@ module Redmine
         when :due_date
           value = view.issue_due_date_details(issue) || ''
         else
-          value = view.column_content(column, issue.becomes(Issue)) || ''
+          value = view.column_content(column, issue) || ''
         end
         view.content_tag('div',
           view.safe_join([
@@ -160,21 +186,33 @@ module Redmine
         )
       end
 
+      def render_watcher_link(issue)
+        return '' unless User.current && User.current.logged?
+        watched = watched_issue_ids.include?(issue.id)
+        css = ["issue-#{issue.id}-watcher", watched ? 'icon icon-fav' : 'icon icon-fav-off'].join(' ')
+        icon = watched ? 'unwatch' : 'watch'
+        text = watched ? l(:button_unwatch) : l(:button_watch)
+        url = view.watch_path(:object_type => 'issue', :object_id => issue.id)
+        method = watched ? 'delete' : 'post'
+        view.link_to(view.sprite_icon(icon, text), url, :remote => true, :method => method, :class => css)
+      end
+
       def render_card_content(issue)
-        issue = issue.becomes(IssueCard)
+        card_link_css = issue.css_classes.dup
+        card_link_css << ' icon icon-checked' if issue.closed?
         view.content_tag('div',
           view.content_tag('div',
             view.content_tag('input', nil, :type => 'checkbox', :name => 'ids[]', :value => issue.id, :style => 'display:none;', :class => 'toggle-selection').html_safe +
             view.content_tag('div',
               view.link_to_context_menu.html_safe +
-              view.link_to("#{issue.tracker} ##{issue.id}", issue_url(issue, :only_path => true), :class => issue.css_classes).html_safe,
+              view.link_to("#{issue.tracker} ##{issue.id}", issue_url(issue, :only_path => true), :class => card_link_css).html_safe,
               :class => 'header clear'
             ).html_safe +
             @query.inline_columns.collect do |column|
               render_column_content(column, issue)
             end.join.html_safe +
             view.content_tag('div',
-              view.watcher_link(issue.becomes(Issue), User.current),
+              render_watcher_link(issue),
               :class => 'footer clear').html_safe,
             :class => "card-content"),
           :id => "issue-#{issue.id}",
@@ -189,69 +227,70 @@ module Redmine
                            render_card_content(issue),
                            :class => "issue-card issue-card-1-#{@query.issues_num_per_row} link-issue",
                            :id => "issue-card-#{issue.id}",
-                           :data => { :issue_id => issue.id, :status_id => status.id, :group_value => group_value }
+                           :data => {
+                             :issue_id => issue.id,
+                             :status_id => status.id,
+                             :group_value => group_value,
+                             :due_date => (issue.due_date ? issue.due_date.iso8601 : '')
+                           }
                          )
         end
-        if issue = Issue.new(:project => @query.project)
-          issue.project ||= issue.allowed_target_projects.first
-          issue.tracker ||= issue.allowed_target_trackers.first
-          if issue.new_statuses_allowed_to(User.current).include?(status)
-            new_issue_params = {:status_id => status.id}
-            #new_issue_params[:"#{@query.group_by}_id"] = group_value if @query.grouped?
-            if self.grouped?
-              if @query.group_by_column.instance_of?(QueryColumn)
-                case @query.group_by_column.name
-                when :project
-                  if group_value.present?
-                    project = Project.find(group_value) rescue nil
-                    # 当該プロジェクトのチケット一覧画面で「新しいチケット」のリンクを表示する基準
-                    if User.current.allowed_to?(:add_issues, project, :global => true) && (project.nil? || Issue.allowed_target_trackers(project).any?)
-                      new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
-                    else
-                      # do not display + button
-                      new_issue_params = {}
-                    end
+        if self.allowed_new_statuses.include?(status)
+          new_issue_params = {:status_id => status.id}
+          #new_issue_params[:"#{@query.group_by}_id"] = group_value if @query.grouped?
+          if self.grouped?
+            if @query.group_by_column.instance_of?(QueryColumn)
+              case @query.group_by_column.name
+              when :project
+                if group_value.present?
+                  project = Project.find(group_value) rescue nil
+                  # 当該プロジェクトのチケット一覧画面で「新しいチケット」のリンクを表示する基準
+                  if User.current.allowed_to?(:add_issues, project, :global => true) && (project.nil? || Issue.allowed_target_trackers(project).any?)
+                    new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
                   else
                     # do not display + button
                     new_issue_params = {}
                   end
-                when :fixed_version
-                  new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
-                  if group_value.present?
-                    version = Version.find(group_value)
-                    # バージョン詳細画面(views/versions/show.html.erb)で「新しいチケット」のリンクを表示する基準
-                    # enable link to new issue?
-                    if version.open? && User.current.allowed_to?(:add_issues, version.project)
-                      new_issue_params.merge!({ :project_id => version.project_id })
-                    else
-                      # do not display + button
-                      new_issue_params = {}
-                    end
-                  end
-                when :tracker, :status, :priority, :assigned_to, :category
-                  new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
-                when :is_private
-                  new_issue_params.merge!({ :"#{@query.group_by}" => group_value })
                 else
-                  # author, created_on, updated_on, closed_on, start_date, due_date, done_ratio
                   # do not display + button
                   new_issue_params = {}
                 end
-              elsif @query.group_by_column.instance_of?(QueryCustomFieldColumn)
-                # do not display + button
-                new_issue_params = {}
+              when :fixed_version
+                new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
+                if group_value.present?
+                  version = Version.find(group_value)
+                  # バージョン詳細画面(views/versions/show.html.erb)で「新しいチケット」のリンクを表示する基準
+                  # enable link to new issue?
+                  if version.open? && User.current.allowed_to?(:add_issues, version.project)
+                    new_issue_params.merge!({ :project_id => version.project_id })
+                  else
+                    # do not display + button
+                    new_issue_params = {}
+                  end
+                end
+              when :tracker, :status, :priority, :assigned_to, :category
+                new_issue_params.merge!({ :"#{@query.group_by}_id" => group_value })
+              when :is_private
+                new_issue_params.merge!({ :"#{@query.group_by}" => group_value })
               else
+                # author, created_on, updated_on, closed_on, start_date, due_date, done_ratio
                 # do not display + button
                 new_issue_params = {}
               end
+            elsif @query.group_by_column.instance_of?(QueryCustomFieldColumn)
+              # do not display + button
+              new_issue_params = {}
+            else
+              # do not display + button
+              new_issue_params = {}
             end
-            if new_issue_params.any?
-              issue_cards << view.content_tag('div',
-                               view.link_to(view.sprite_icon('add', l(:label_issue_new)), '', :class => 'icon icon-add new-issue'),
-                               :class => "issue-card add-issue-card",
-                               :data => { :url => view.new_issue_card_path({ :project_id => @query.project.try(:id), :issue => new_issue_params, :back_url => _project_issues_panel_path(@query.project) }) }
-                             )
-            end
+          end
+          if new_issue_params.any?
+            issue_cards << view.content_tag('div',
+                             view.link_to(view.sprite_icon('add', l(:label_issue_new)), '', :class => 'icon icon-add new-issue'),
+                             :class => "issue-card add-issue-card",
+                             :data => { :url => view.new_issue_card_path({ :project_id => @query.project.try(:id), :issue => new_issue_params, :back_url => _project_issues_panel_path(@query.project) }) }
+                           )
           end
         end
         view.content_tag('div', issue_cards.html_safe, :class => 'issue-cards').html_safe
@@ -259,11 +298,8 @@ module Redmine
 
       def render_issues_panel
         statuses = self.panel_statuses
-
-        # issue data for add issue card link
-        new_issue = Issue.new(:project => @query.project)
-        new_issue.project ||= new_issue.allowed_target_projects.first
-        new_issue.tracker ||= new_issue.allowed_target_trackers.first
+        counts_by_status = self.issues.each_with_object(Hash.new(0)) { |issue, h| h[issue.status_id] += 1 }
+        allowed_statuses = self.allowed_new_statuses
 
         # panel header
         thead = +''
@@ -273,10 +309,10 @@ module Redmine
                        view.content_tag('th', view.safe_join([
                          s.to_s,
                          view.content_tag('span',
-                           issues_count = self.issues.select { |issue| issue.status_id == s.id }.count,
+                           counts_by_status[s.id],
                            :id => "issues-count-on-status-#{s.id}",
                            :class => 'badge badge-count count'),
-                         (new_issue && new_issue.new_statuses_allowed_to(User.current).include?(s) ?
+                         (allowed_statuses.include?(s) ?
                            view.link_to(view.sprite_icon('add', ''), '',
                              :class => 'icon-only icon-add new-issue add-issue-card',
                              :data => { :url => view.new_issue_card_path({ :project_id => @query.project.try(:id), :issue => { :status_id => s.id }, :back_url => _project_issues_panel_path(@query.project) }) }

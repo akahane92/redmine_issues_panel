@@ -159,7 +159,7 @@ class IssuesPanelControllerTest < ActionController::TestCase
 
   def assert_issue_cards(issue_ids=[])
     issue_ids.each do |issue_id|
-      assert_select "div#issue-card-#{issue_id}.issue-card[data-issue-id=#{issue_id}]"
+      assert_select "div#issue-card-#{issue_id}.issue-card[data-issue-id=#{issue_id}][data-due-date]"
     end
   end
 

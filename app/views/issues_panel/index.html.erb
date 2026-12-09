@@ -38,31 +38,46 @@
 <div id="new-issue-card-modal" style="display:none;"></div>
 
 <%= javascript_tag do %>
-function loadDraggableSettings() {
-  $(".issue-card").each(function() {
-    var id = '#' + $(this).attr('id');
-    var movable_area = $(id).parent('td').attr('data-movable-area');
-    $(id).draggable({
-      containment: movable_area,
-      distance: 10,
-      snap: ".issue-card-receiver",
-      snapMode: "inner",
-      revert: function(ui) {
-        if (ui==false) { return true };
-        // revert if card does not drop int the droppable area.
-        if (ui.hasClass('issue-card-receiver')==false) { return true };
-        if ($(this).hasClass('drag-revert')) {
-          $(this).removeClass('drag-revert');
-          return true;
-        }
-      },
-      opacity: 0.9,
-      zIndex: 10,
-      start: function() { $(this).css({ transform: 'rotate(10deg)', zIndex: 10 }); },
-      drag: function() { $('.hascontextmenu').removeClass('context-menu-selection cm-last');contextMenuHide();hideIssueDescription(); },
-      stop: function() { $(this).css({ transform: 'rotate(0deg)', zIndex: 10 }); }
-    });
+function initIssueCardDraggable(cardEl) {
+  var $card = $(cardEl);
+  if (!$card.length || $card.hasClass('add-issue-card') || $card.data('ui-draggable')) {
+    return;
+  }
+  var movable_area = $card.closest('td.issue-card-receiver').attr('data-movable-area');
+  if (movable_area && !$(movable_area).length) {
+    movable_area = false;
+  }
+  $card.draggable({
+    containment: movable_area || false,
+    distance: 10,
+    revert: function(ui) {
+      if (ui == false) { return true; }
+      // revert if card does not drop into the droppable area.
+      if (ui.hasClass('issue-card-receiver') == false) { return true; }
+      if ($(this).hasClass('drag-revert')) {
+        $(this).removeClass('drag-revert');
+        return true;
+      }
+    },
+    opacity: 0.9,
+    zIndex: 10,
+    start: function() { $(this).css({ transform: 'rotate(10deg)', zIndex: 10 }); },
+    drag: function() { $('.hascontextmenu.context-menu-selection').removeClass('context-menu-selection cm-last'); contextMenuHide(); hideIssueDescription(); },
+    stop: function() { $(this).css({ transform: 'rotate(0deg)', zIndex: 10 }); }
   });
+}
+function loadDraggableSettings() {
+  if (window._issuesPanelDragBound) { return; }
+  window._issuesPanelDragBound = true;
+  $(document).on('mouseenter.issuesPanelDrag', '#issues_panel .issue-card[data-issue-id]', function() {
+    initIssueCardDraggable(this);
+  });
+  var ensureOnPointer = function(e) {
+    var card = e.target && e.target.closest && e.target.closest('#issues_panel .issue-card[data-issue-id]');
+    if (card) { initIssueCardDraggable(card); }
+  };
+  document.addEventListener('pointerdown', ensureOnPointer, true);
+  document.addEventListener('touchstart', ensureOnPointer, true);
 }
 function loadDroppableSetting() {
   $(".issue-card-receiver").droppable({
@@ -76,7 +91,7 @@ function loadDroppableSetting() {
         var new_group_value = $(this).attr('data-group-value');
         // revert if there is no change in status or group
         if (org_status_id==new_status_id &&
-            (typeof(new_group_value) === "undefiend" || org_group_value==new_group_value)) {
+            (typeof(new_group_value) === "undefined" || org_group_value==new_group_value)) {
           return $(ui.draggable).addClass('drag-revert');
         } else {
           $.ajax({
@@ -144,10 +159,12 @@ function hideIssueDescription() {
   $('#issue_panel_issue_description').html('');
 }
 function loadCardFunctions(){
+  if (window._issuesPanelCardEventsBound) { return; }
+  window._issuesPanelCardEventsBound = true;
   let closeTimer;
   let showTimer;
 
-  $('.issue-card .card-content .subject a').mouseover(function(event) {
+  $(document).on('mouseenter.issuesPanelCard', '#issues_panel .issue-card .card-content .subject a', function() {
     const element = $(this);
     clearTimeout(closeTimer);
 
@@ -156,7 +173,7 @@ function loadCardFunctions(){
     }, 500);
   });
 
-  $('.issue-card .card-content .subject a').mouseout(function() {
+  $(document).on('mouseleave.issuesPanelCard', '#issues_panel .issue-card .card-content .subject a', function() {
     clearTimeout(showTimer);
 
     closeTimer = setTimeout(function() {
@@ -166,16 +183,16 @@ function loadCardFunctions(){
     }, 400);
   });
 
-  $('#issue_panel_issue_description').mouseleave(function() {
+  $(document).on('mouseleave.issuesPanelCard', '#issue_panel_issue_description', function() {
     hideIssueDescription();
   });
 
-  $('.link-issue').dblclick(function() {
+  $(document).on('dblclick.issuesPanelCard', '#issues_panel .link-issue', function() {
     var issue_id = $(this).attr('data-issue-id');
     window.location.href='<%= issues_path %>/' + issue_id;
   });
 
-  $('.add-issue-card').click(function(e) {
+  $(document).on('click.issuesPanelCard', '#issues_panel .add-issue-card', function(e) {
     e.preventDefault();
     $.ajax({
       dataType: "jsonp",

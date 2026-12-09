@@ -101,4 +101,18 @@ class Redmine::Helpers::IssuesPanelHelperTest < Redmine::HelperTest
     issues_panel.query = query
     assert_equal issues_limit, issues_panel.issues.count
   end
+
+  def test_issues_is_memoized_per_query
+    issues_panel = Redmine::Helpers::IssuesPanel.new({:issues_limit => 3})
+    query = IssueQuery.new(:filters => { :status_id => {:operator => "*", :values => [""] } })
+    query.expects(:issues).with(:limit => 3).once.returns([])
+
+    issues_panel.query = query
+    2.times { issues_panel.issues }
+
+    new_query = IssueQuery.new(:filters => { :status_id => {:operator => "*", :values => [""] } })
+    new_query.expects(:issues).with(:limit => 3).once.returns([])
+    issues_panel.query = new_query
+    issues_panel.issues
+  end
 end
